@@ -167,6 +167,30 @@ EOT;
         $this->assertEquals($expectedMessage, $message);
     }
 
+    public function testWarningThresholdUsesRemainingCouponVolume(): void
+    {
+        Carbon::setTestNow(new Carbon('2024-11-09 12:00:00', timezone: Consts::TIMEZONE));
+        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio, sendEachNDays: 5);
+
+        [$isSendAlert] = Test::invokePrivateMethod(
+            $iijmio,
+            "judgeResult",
+            ["202411" => 4.0, "202412" => 6.0],
+            ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
+            ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
+        );
+        $this->assertFalse($isSendAlert);
+
+        [$isSendAlert] = Test::invokePrivateMethod(
+            $iijmio,
+            "judgeResult",
+            ["202411" => 2.5, "202412" => 3.0],
+            ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
+            ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
+        );
+        $this->assertTrue($isSendAlert);
+    }
+
     public function testEstimateThisMonthUsage(): void
     {
         Carbon::setTestNow(new Carbon('2024-11-10 12:00:00', timezone: Consts::TIMEZONE));
