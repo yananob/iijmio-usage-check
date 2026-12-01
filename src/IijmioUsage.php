@@ -418,7 +418,7 @@ final class IijmioUsage
         $shortageOrSurplus = $totalRemainingDataVolume - $remainingConsumption;
 
         $isSend = false;
-        if (($planDataVolume > 0 && $estimateUsage > $planDataVolume * 0.9) || $shortageOrSurplus < 1.0) {
+        if ($estimateUsage > $totalRemainingDataVolume * 0.9 || $shortageOrSurplus < 1.0) {
             $isSend = true;
             $subject = "[WARN] Mobile usage is not good";
         } else {
@@ -658,7 +658,7 @@ EOT;
             }
         }
 
-        if ($bestDateStr !== null && $bestUserPastUsage !== null && $bestDayDiff !== null && $bestDayDiff > 0) {
+        if ($bestDateStr !== null && $bestUserPastUsage !== null && $bestDayDiff !== null) {
             $consumption = $currentUsage - $bestUserPastUsage;
             $rRecent = max(0.0, $consumption / $bestDayDiff);
             return [$rRecent, true, $bestDayDiff, $bestDateStr];
