@@ -2,8 +2,25 @@
 
 namespace App\Services;
 
+use App\IijmioUsage;
+use App\Utils\Logger;
+
 trait ConfigServiceTrait
 {
+    /**
+     * 設定データ（配列）から IijmioUsage を生成する。形式が不正な場合は null
+     *
+     * @param array<string, mixed> $configData
+     * @param array<string, mixed> $history
+     */
+    protected function createIijmioUsage(array $configData, ?Logger $logger, array $history): ?IijmioUsage
+    {
+        $configObj = json_decode((string)json_encode($configData));
+        if (!is_object($configObj) || !isset($configObj->iijmio)) {
+            return null;
+        }
+        return IijmioUsage::fromConfig($configObj, $logger, $history);
+    }
     /**
      * リクエストパラメータから設定構造をパースして正規化する
      *
@@ -49,10 +66,10 @@ trait ConfigServiceTrait
      *
      * @param array<string, mixed> $rawHistory
      * @param array<string, string> $userNames
-     * @param \App\IijmioUsage|null $iijmio
+     * @param IijmioUsage|null $iijmio
      * @return array<string, mixed>
      */
-    protected function processHistory(array $rawHistory, array $userNames, ?\App\IijmioUsage $iijmio = null): array
+    protected function processHistory(array $rawHistory, array $userNames, ?IijmioUsage $iijmio = null): array
     {
         ksort($rawHistory);
 
