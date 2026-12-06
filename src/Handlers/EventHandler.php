@@ -47,6 +47,18 @@ final class EventHandler
         );
         [$isSendAlert, $message, $monthlyUsages, $totalRemainingDataVolume] = $iijmio->getStats();
 
+        $configUpdates = [];
+        foreach ($iijmio->getPlanDataVolumeUpdates() as $userCode => $planDataVolume) {
+            $configUpdates[] = [
+                'path' => "iijmio.users.{$userCode}.plan_data_volume",
+                'value' => $planDataVolume,
+            ];
+        }
+        if ($configUpdates !== []) {
+            $firestore->collection($collectionName)->document('config')->update($configUpdates);
+            $logger->log("Updated plan data volumes for " . count($configUpdates) . " user(s).");
+        }
+
         if (!empty($monthlyUsages)) {
             $today = (new Carbon(timezone: Consts::TIMEZONE))->format('Y-m-d');
             $historyData = $monthlyUsages;
