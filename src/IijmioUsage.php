@@ -9,6 +9,21 @@ use App\Utils\Logger;
 
 final class IijmioUsage
 {
+    /** クロールの最大リトライ回数 */
+    private const MAX_CRAWL_ATTEMPTS = 5;
+
+    /** クロール失敗時のリトライ間隔（秒） */
+    private const CRAWL_RETRY_DELAY_SECONDS = 10;
+
+    /** HTTPリクエストのタイムアウト（秒） */
+    private const HTTP_TIMEOUT_SECONDS = 30.0;
+
+    /** 月末予測が残量のこの割合を超えたら警告する */
+    private const WARNING_USAGE_RATIO = 0.9;
+
+    /** 月末の過不足がこの値（GB）未満なら警告する */
+    private const WARNING_SHORTAGE_THRESHOLD_GB = 1.0;
+
     /**
      * @var array<string, float>
      */
@@ -21,6 +36,20 @@ final class IijmioUsage
         private array $history = [],
         private ?string $webUrl = null
     ) {
+    }
+
+    /**
+     * 設定オブジェクト（Firestoreのconfigドキュメント等）からインスタンスを生成する
+     */
+    public static function fromConfig(object $config, ?Logger $logger = null, array $history = []): self
+    {
+        return new self(
+            $config->iijmio,
+            (int)($config->alert->send_usage_each_n_days ?? 10),
+            $logger,
+            $history,
+            $config->alert->web_url ?? null
+        );
     }
 
     public function getStats(): array
@@ -65,16 +94,7 @@ final class IijmioUsage
      */
     public function getDetailedStatsFromHistory(): array
     {
-        $now = new Carbon(timezone: Consts::TIMEZONE);
-        $todayStr = $now->format('Y-m-d');
-        $yesterdayStr = $now->copy()->subDay()->format('Y-m-d');
-
-        $targetDate = null;
-        if (isset($this->history[$todayStr])) {
-            $targetDate = $todayStr;
-        } elseif (isset($this->history[$yesterdayStr])) {
-            $targetDate = $yesterdayStr;
-        }
+        $targetDate = $this->findHistoryTargetDate();
 
         $monthlyUsages = [];
         $dailyUsages = [];
@@ -97,40 +117,87 @@ final class IijmioUsage
                 $monthlyUsages[$uKey] = (float)$val;
             }
 
-            // Find preceding record date before $targetDate
-            $prevDate = null;
-            $historyKeys = array_keys($this->history);
-            sort($historyKeys);
-            foreach ($historyKeys as $dateStr) {
-                $dateStr = (string)$dateStr;
-                if ($dateStr < $targetDate) {
-                    $prevDate = $dateStr;
-                } else {
-                    break;
-                }
-            }
-
-            if ($prevDate !== null) {
-                $prevUsages = (array)$this->history[$prevDate];
-                $targetMonth = substr($targetDate, 0, 7);
-                $prevMonth = substr($prevDate, 0, 7);
-
-                foreach ($monthlyUsages as $userKey => $cumVal) {
-                    if ($targetMonth === $prevMonth && isset($prevUsages[$userKey])) {
-                        $prevVal = (float)$prevUsages[$userKey];
-                        $dailyUsages[$userKey] = max(0.0, $cumVal - $prevVal);
-                    } else {
-                        $dailyUsages[$userKey] = $cumVal;
-                    }
-                }
-            } else {
-                foreach ($monthlyUsages as $userKey => $cumVal) {
-                    $dailyUsages[$userKey] = $cumVal;
-                }
-            }
+            $prevDate = $this->findPreviousHistoryDate($targetDate);
+            $dailyUsages = $this->calculateDailyUsagesFromHistory($monthlyUsages, $targetDate, $prevDate);
         }
 
-        // Ensure all configured users exist in $monthlyUsages and $dailyUsages
+        [$monthlyUsages, $dailyUsages] = $this->fillMissingUsers($monthlyUsages, $dailyUsages);
+
+        $remainingDataVolume = $savedTotalRemainingDataVolume !== null
+            ? ['coupon' => $savedTotalRemainingDataVolume]
+            : $this->estimateRemainingDataVolume($monthlyUsages);
+
+        return $this->buildSummary($remainingDataVolume, $monthlyUsages, $dailyUsages);
+    }
+
+    /**
+     * 履歴から参照対象日（今日、なければ昨日）を決める
+     */
+    private function findHistoryTargetDate(): ?string
+    {
+        $now = new Carbon(timezone: Consts::TIMEZONE);
+        $todayStr = $now->format('Y-m-d');
+        $yesterdayStr = $now->copy()->subDay()->format('Y-m-d');
+
+        if (isset($this->history[$todayStr])) {
+            return $todayStr;
+        }
+        if (isset($this->history[$yesterdayStr])) {
+            return $yesterdayStr;
+        }
+        return null;
+    }
+
+    /**
+     * 対象日より前の直近の履歴日を探す
+     */
+    private function findPreviousHistoryDate(string $targetDate): ?string
+    {
+        $prevDate = null;
+        $historyKeys = array_keys($this->history);
+        sort($historyKeys);
+        foreach ($historyKeys as $dateStr) {
+            $dateStr = (string)$dateStr;
+            if ($dateStr < $targetDate) {
+                $prevDate = $dateStr;
+            } else {
+                break;
+            }
+        }
+        return $prevDate;
+    }
+
+    /**
+     * 月間累計の履歴から日別利用量を差分計算する
+     *
+     * @param array<string, float> $monthlyUsages
+     * @return array<string, float>
+     */
+    private function calculateDailyUsagesFromHistory(array $monthlyUsages, string $targetDate, ?string $prevDate): array
+    {
+        $dailyUsages = [];
+        $prevUsages = $prevDate !== null ? (array)$this->history[$prevDate] : [];
+        $isSameMonth = $prevDate !== null && substr($targetDate, 0, 7) === substr($prevDate, 0, 7);
+
+        foreach ($monthlyUsages as $userKey => $cumVal) {
+            if ($isSameMonth && isset($prevUsages[$userKey])) {
+                $dailyUsages[$userKey] = max(0.0, $cumVal - (float)$prevUsages[$userKey]);
+            } else {
+                $dailyUsages[$userKey] = $cumVal;
+            }
+        }
+        return $dailyUsages;
+    }
+
+    /**
+     * 設定済みユーザーが集計に含まれていない場合は 0.0 で補完する
+     *
+     * @param array<string, float> $monthlyUsages
+     * @param array<string, float> $dailyUsages
+     * @return array{0: array<string, float>, 1: array<string, float>}
+     */
+    private function fillMissingUsers(array $monthlyUsages, array $dailyUsages): array
+    {
         if (isset($this->iijmioConfig->users)) {
             foreach ($this->iijmioConfig->users as $userKey => $userVal) {
                 $uKey = (string)$userKey;
@@ -142,32 +209,35 @@ final class IijmioUsage
                 }
             }
         }
+        return [$monthlyUsages, $dailyUsages];
+    }
 
-        if ($savedTotalRemainingDataVolume !== null) {
-            $remainingDataVolume = ['coupon' => $savedTotalRemainingDataVolume];
-        } else {
-            // Calculate remaining data volume estimate from plan volume - current usage
-            $planDataVolume = 0.0;
-            if (isset($this->iijmioConfig->users)) {
-                foreach ($this->iijmioConfig->users as $user => $userInfo) {
-                    $planDataVolume += $this->getUserPlanDataVolume((string)$user);
-                }
+    /**
+     * 保存済みクーポン残量がない場合に、プラン容量と今月の利用量から残量を推定する
+     *
+     * @param array<string, float> $monthlyUsages
+     * @return array<string, float>
+     */
+    private function estimateRemainingDataVolume(array $monthlyUsages): array
+    {
+        $planDataVolume = 0.0;
+        if (isset($this->iijmioConfig->users)) {
+            foreach ($this->iijmioConfig->users as $user => $userInfo) {
+                $planDataVolume += $this->getUserPlanDataVolume((string)$user);
             }
-            $thisMonthTotalUsageVal = array_sum($monthlyUsages);
-            $remainingDataVolume = ['current' => max(0.0, $planDataVolume - $thisMonthTotalUsageVal)];
         }
-
-        return $this->buildSummary($remainingDataVolume, $monthlyUsages, $dailyUsages);
+        $thisMonthTotalUsageVal = array_sum($monthlyUsages);
+        return ['current' => max(0.0, $planDataVolume - $thisMonthTotalUsageVal)];
     }
 
     private function crawl(): array
     {
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < self::MAX_CRAWL_ATTEMPTS; $i++) {
             try {
-                $this->logger?->info("Attempting crawl (Attempt " . ($i + 1) . "/5)...");
+                $this->logger?->info("Attempting crawl (Attempt " . ($i + 1) . "/" . self::MAX_CRAWL_ATTEMPTS . ")...");
                 $client = new Client([
                     'base_uri' => 'https://www.iijmio.jp/',
-                    'timeout'  => 30.0,
+                    'timeout'  => self::HTTP_TIMEOUT_SECONDS,
                 ]);
                 $cookieJar = new CookieJar();
 
@@ -255,10 +325,10 @@ final class IijmioUsage
                 return [$remainingDataVolume, $monthlyUsage, $dailyUsage];
             } catch (\Exception $e) {
                 $this->logger?->warning("Crawl attempt " . ($i + 1) . " failed: " . $e->getMessage());
-                if ($i >= 4) {
+                if ($i >= self::MAX_CRAWL_ATTEMPTS - 1) {
                     throw $e;
                 }
-                sleep(10);
+                sleep(self::CRAWL_RETRY_DELAY_SECONDS);
             }
         }
 
@@ -288,66 +358,74 @@ final class IijmioUsage
 
     private function parseMonthlyUsagePage(string $content): array
     {
-        // 不要部分カット
-        $content = preg_replace('/<h1>データ利用量照会（月別）<\/h1>/m', "", $content);
-
         $result = [];
-        // ユーザーごとに分割
-        $contentUsers = explode('<div class="viewdata">', $content);
-        foreach ($contentUsers as $idx => $contentUser) {
-            if ($idx === 0) {
-                continue;
-            }
+        foreach ($this->splitUserSections($content, '/<h1>データ利用量照会（月別）<\/h1>/m') as $contentUser) {
+            $hdoCode = $this->matchRequired(
+                '/<input id="hdoCode" name="hdoCode" value="(hdo[0-9]+?)" type="hidden/',
+                $contentUser,
+                "Could not get hdoCode usage: "
+            );
+            $usage = $this->matchRequired(
+                '/<td class="viewdata-detail-cell2">[\s]*?([0-9\.]+)GB[\s]*<\/td>/m',
+                $contentUser,
+                "Could not get monthly usage: "
+            );
 
-            preg_match('/<input id="hdoCode" name="hdoCode" value="(hdo[0-9]+?)" type="hidden/', $contentUser, $matches);
-            if (!$matches || count($matches) < 2) {
-                throw new \Exception("Could not get hdoCode usage: " . $contentUser);
-            }
-            $hdoCode = $matches[1];
-
-            preg_match('/<td class="viewdata-detail-cell2">[\s]*?([0-9\.]+)GB[\s]*<\/td>/m', $contentUser, $matches);
-            if (!$matches || count($matches) < 2) {
-                throw new \Exception("Could not get monthly usage: " . $contentUser);
-            }
-            $usage = (float)$matches[1];
-
-            $result[$hdoCode] = $usage;
+            $result[$hdoCode] = (float)$usage;
         }
 
         return $result;
     }
 
-    private function parseDailyUsagePage(string $content): array
+    /**
+     * 利用量ページをユーザーごとのセクションに分割する（先頭の共通部分は除く）
+     *
+     * @return string[]
+     */
+    private function splitUserSections(string $content, string $headingPattern): array
     {
         // 不要部分カット
-        $content = preg_replace('/<h1>データ利用量照会<\/h1>/m', "", $content);
+        $content = preg_replace($headingPattern, "", $content) ?? $content;
 
+        // ユーザーごとに分割
+        $sections = explode('<div class="viewdata">', $content);
+        array_shift($sections);
+        return $sections;
+    }
+
+    /**
+     * 正規表現で必須のキャプチャを取得する。マッチしなければ例外を投げる
+     */
+    private function matchRequired(string $pattern, string $subject, string $errorPrefix): string
+    {
+        if (preg_match($pattern, $subject, $matches) !== 1 || count($matches) < 2) {
+            throw new \Exception($errorPrefix . $subject);
+        }
+        return $matches[1];
+    }
+
+    private function parseDailyUsagePage(string $content): array
+    {
         $result = [];
         $this->scrapedPlanDataVolumes = [];
-        // ユーザーごとに分割
-        $contentUsers = explode('<div class="viewdata">', $content);
-        foreach ($contentUsers as $idx => $contentUser) {
-            if ($idx === 0) {
-                continue;
-            }
-
-            preg_match('/<input id="hdoCode" name="hdoCode" value="(hdo[0-9]+?)" type="hidden" value=""\/>/', $contentUser, $matches);
-            if (!$matches || count($matches) < 2) {
-                throw new \Exception("Could not get hdoCode usage: " . $contentUser);
-            }
-            $hdoCode = $matches[1];
+        foreach ($this->splitUserSections($content, '/<h1>データ利用量照会<\/h1>/m') as $contentUser) {
+            $hdoCode = $this->matchRequired(
+                '/<input id="hdoCode" name="hdoCode" value="(hdo[0-9]+?)" type="hidden" value=""\/>/',
+                $contentUser,
+                "Could not get hdoCode usage: "
+            );
 
             if (preg_match('/hdc[0-9]+\s*[（(]\s*([1-9][0-9]*)ギガプラン[）)]/u', $contentUser, $planMatches) === 1) {
                 $this->scrapedPlanDataVolumes[$hdoCode] = (float)$planMatches[1];
             }
 
-            preg_match('/<td class="viewdata-detail-cell2">[\s]*?([0-9\.]+)MB[\s]*<\/td>/m', $contentUser, $matches);
-            if (!$matches || count($matches) < 2) {
-                throw new \Exception("Could not get daily usage: " . $contentUser);
-            }
-            $usage = ((float)$matches[1] / 1000);  // MB -> GB
+            $usageMb = $this->matchRequired(
+                '/<td class="viewdata-detail-cell2">[\s]*?([0-9\.]+)MB[\s]*<\/td>/m',
+                $contentUser,
+                "Could not get daily usage: "
+            );
 
-            $result[$hdoCode] = $usage;
+            $result[$hdoCode] = ((float)$usageMb / 1000);  // MB -> GB
         }
 
         return $result;
@@ -427,39 +505,15 @@ final class IijmioUsage
     }
 
     /**
-     * @param array<string, float> $remainingDataVolume
+     * ユーザー別の表示用リスト（メッセージ行と構造化データ）を組み立てる
+     *
      * @param array<string, float> $monthlyUsages
      * @param array<string, float> $dailyUsages
-     * @return array<string, mixed>
+     * @param array<string, mixed> $estimateDetails
+     * @return array{0: string[], 1: array<int, array<string, mixed>>}
      */
-    public function buildSummary(array $remainingDataVolume, array $monthlyUsages, array $dailyUsages): array
+    private function buildUsersList(array $monthlyUsages, array $dailyUsages, array $estimateDetails): array
     {
-        $totalRemainingDataVolume = array_sum($remainingDataVolume);
-        [$estimateUsage, $estimateDetails] = $this->estimateThisMonthUsage($monthlyUsages);
-
-        $planDataVolume = 0.0;
-        if (isset($this->iijmioConfig->users)) {
-            foreach ($this->iijmioConfig->users as $user => $userInfo) {
-                $planDataVolume += $this->getUserPlanDataVolume((string)$user);
-            }
-        }
-
-        $thisMonthTotalUsageVal = array_sum($monthlyUsages);
-        $remainingConsumption = $estimateUsage - $thisMonthTotalUsageVal;
-        $shortageOrSurplus = $totalRemainingDataVolume - $remainingConsumption;
-
-        $isSend = false;
-        if ($estimateUsage > $totalRemainingDataVolume * 0.9 || $shortageOrSurplus < 1.0) {
-            $isSend = true;
-            $subject = "[WARN] Mobile usage is not good";
-        } else {
-            $subject = "[INFO] Mobile usage report";
-        }
-        $now = new Carbon(timezone: Consts::TIMEZONE);
-        if ($this->sendEachNDays > 0 && $now->day % $this->sendEachNDays === 0) {
-            $isSend = true;
-        }
-
         $thisMonthUsageList = [];
         $usersList = [];
         foreach ($monthlyUsages as $user => $monthlyUsage) {
@@ -485,21 +539,16 @@ final class IijmioUsage
                 'planDataVolume' => round($userPlanVol, 2),
             ];
         }
+        return [$thisMonthUsageList, $usersList];
+    }
 
-        $thisMonthUsageListStr = implode("\n", $thisMonthUsageList);
-        $thisMonthTotalUsage = sprintf("%.1f", $thisMonthTotalUsageVal);
-        $dailyTotalUsageVal = array_sum($dailyUsages);
-        $dailyTotalUsage = sprintf("%.1f", $dailyTotalUsageVal);
-        $thisMonthTotalUsageRate = $planDataVolume > 0 ? (int)round($thisMonthTotalUsageVal / $planDataVolume * 100, 0) : 0;
-        $estimateUsageRate = $planDataVolume > 0 ? (int)round($estimateUsage / $planDataVolume * 100, 0) : 0;
-        $planDataVolumeStr = sprintf("%.1f", $planDataVolume);
-        $totalRemainingDataVolumeStr = sprintf("%.1f", $totalRemainingDataVolume);
-
-        $remainingConsumptionStr = sprintf("%.1f", $remainingConsumption);
-        $shortageOrSurplusStr = sprintf("%.1f", $shortageOrSurplus);
-
-        $remainingDays = $now->daysInMonth() - $now->day;
-
+    /**
+     * 予測根拠（ユーザー別の日次・週次ペースと月末予測）の表示文字列を組み立てる
+     *
+     * @param array<string, mixed> $estimateDetails
+     */
+    private function formatEstimateDetails(array $estimateDetails, float $estimateUsage): string
+    {
         $detailList = [];
         $totalDailyRateVal = 0.0;
         foreach ($estimateDetails as $user => $detail) {
@@ -520,7 +569,60 @@ final class IijmioUsage
 
         $detailList[] = "  TOTAL: {$totalDailyRateStr}/日 {$totalWeeklyRateStr}/週 → {$estimateUsageStr}GB";
 
-        $detailStr = implode("\n", $detailList);
+        return implode("\n", $detailList);
+    }
+
+    /**
+     * @param array<string, float> $remainingDataVolume
+     * @param array<string, float> $monthlyUsages
+     * @param array<string, float> $dailyUsages
+     * @return array<string, mixed>
+     */
+    public function buildSummary(array $remainingDataVolume, array $monthlyUsages, array $dailyUsages): array
+    {
+        $totalRemainingDataVolume = array_sum($remainingDataVolume);
+        [$estimateUsage, $estimateDetails] = $this->estimateThisMonthUsage($monthlyUsages);
+
+        $planDataVolume = 0.0;
+        if (isset($this->iijmioConfig->users)) {
+            foreach ($this->iijmioConfig->users as $user => $userInfo) {
+                $planDataVolume += $this->getUserPlanDataVolume((string)$user);
+            }
+        }
+
+        $thisMonthTotalUsageVal = array_sum($monthlyUsages);
+        $remainingConsumption = $estimateUsage - $thisMonthTotalUsageVal;
+        $shortageOrSurplus = $totalRemainingDataVolume - $remainingConsumption;
+
+        $isSend = false;
+        if ($estimateUsage > $totalRemainingDataVolume * self::WARNING_USAGE_RATIO || $shortageOrSurplus < self::WARNING_SHORTAGE_THRESHOLD_GB) {
+            $isSend = true;
+            $subject = "[WARN] Mobile usage is not good";
+        } else {
+            $subject = "[INFO] Mobile usage report";
+        }
+        $now = new Carbon(timezone: Consts::TIMEZONE);
+        if ($this->sendEachNDays > 0 && $now->day % $this->sendEachNDays === 0) {
+            $isSend = true;
+        }
+
+        [$thisMonthUsageList, $usersList] = $this->buildUsersList($monthlyUsages, $dailyUsages, $estimateDetails);
+
+        $thisMonthUsageListStr = implode("\n", $thisMonthUsageList);
+        $thisMonthTotalUsage = sprintf("%.1f", $thisMonthTotalUsageVal);
+        $dailyTotalUsageVal = array_sum($dailyUsages);
+        $dailyTotalUsage = sprintf("%.1f", $dailyTotalUsageVal);
+        $thisMonthTotalUsageRate = $planDataVolume > 0 ? (int)round($thisMonthTotalUsageVal / $planDataVolume * 100, 0) : 0;
+        $estimateUsageRate = $planDataVolume > 0 ? (int)round($estimateUsage / $planDataVolume * 100, 0) : 0;
+        $planDataVolumeStr = sprintf("%.1f", $planDataVolume);
+        $totalRemainingDataVolumeStr = sprintf("%.1f", $totalRemainingDataVolume);
+
+        $remainingConsumptionStr = sprintf("%.1f", $remainingConsumption);
+        $shortageOrSurplusStr = sprintf("%.1f", $shortageOrSurplus);
+
+        $remainingDays = $now->daysInMonth() - $now->day;
+
+        $detailStr = $this->formatEstimateDetails($estimateDetails, $estimateUsage);
 
         $webStr = !empty($this->webUrl) ? "\n\nWeb: " . trim($this->webUrl) : "";
 

@@ -39,7 +39,7 @@ iijmio-usage-checker/
 ├── src/                  # アプリケーションソースコード
 │   ├── Controllers/      # HTTPコントローラー (ConfigController)
 │   ├── Handlers/         # イベントハンドラー (EventHandler)
-│   ├── Services/         # 設定・履歴管理サービス (Firestore / Mock)
+│   ├── Services/         # 設定・履歴管理サービス (Firestore / Mock / 集計結果の保存)
 │   ├── Utils/            # LINE送信、ログ出力等のユーティリティ
 │   ├── AppConfig.php     # 実行環境別コンフィグ設定
 │   ├── Firestore.php     # Firestore クライアント初期化
