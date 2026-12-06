@@ -101,6 +101,18 @@ final class FirestoreConfigService implements ConfigServiceInterface
         try {
             if ($refresh) {
                 $summary = $iijmio->getDetailedStats();
+                $configUpdates = [];
+                foreach ($iijmio->getPlanDataVolumeUpdates() as $userCode => $planDataVolume) {
+                    $configUpdates[] = [
+                        'path' => "iijmio.users.{$userCode}.plan_data_volume",
+                        'value' => $planDataVolume,
+                    ];
+                }
+                if ($configUpdates !== []) {
+                    $firestore->collection($this->collectionName)->document('config')->update($configUpdates);
+                    $logger->log("Updated plan data volumes for " . count($configUpdates) . " user(s).");
+                }
+
                 if (!empty($summary['monthlyUsages'])) {
                     $today = (new \Carbon\Carbon(timezone: \App\Consts::TIMEZONE))->format('Y-m-d');
                     $historyData = $summary['monthlyUsages'];
