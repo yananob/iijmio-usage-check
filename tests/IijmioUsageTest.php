@@ -45,6 +45,12 @@ final class IijmioUsageTest extends TestCase
         $this->assertArrayHasKey("hdo12345678", $result);
         $this->assertSame(0.189, $result["hdo12345678"]);
         $this->assertSame(0.008, $result["hdo22345678"]);
+        $this->assertSame([
+            'hdo12345678' => 5.0,
+            'hdo22345678' => 5.0,
+        ], $iijmio->getPlanDataVolumeUpdates());
+        $this->assertSame(5.0, Test::invokePrivateMethod($iijmio, 'getUserPlanDataVolume', 'hdo12345678'));
+        $this->assertSame(5.0, Test::invokePrivateMethod($iijmio, 'getUserPlanDataVolume', 'hdo22345678'));
     }
 
     public function testJudgeResult(): void

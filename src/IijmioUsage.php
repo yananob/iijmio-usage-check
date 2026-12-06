@@ -9,6 +9,11 @@ use App\Utils\Logger;
 
 final class IijmioUsage
 {
+    /**
+     * @var array<string, float>
+     */
+    private array $scrapedPlanDataVolumes = [];
+
     public function __construct(
         private object $iijmioConfig,
         private int $sendEachNDays = 10,
@@ -26,6 +31,22 @@ final class IijmioUsage
         [$isSend, $message] = $this->judgeResult($remainingDataVolume, $monthlyUsages, $dailyUsages);
         $totalRemainingDataVolume = array_sum($remainingDataVolume);
         return [$isSend, $message, $monthlyUsages, round($totalRemainingDataVolume, 2)];
+    }
+
+    /**
+     * @return array<string, float>
+     */
+    public function getPlanDataVolumeUpdates(): array
+    {
+        $users = $this->iijmioConfig->users ?? null;
+        $updates = [];
+        foreach ($this->scrapedPlanDataVolumes as $userCode => $planDataVolume) {
+            if ((is_object($users) && isset($users->$userCode)) || (is_array($users) && isset($users[$userCode]))) {
+                $updates[$userCode] = $planDataVolume;
+            }
+        }
+
+        return $updates;
     }
 
     /**
@@ -302,6 +323,7 @@ final class IijmioUsage
         $content = preg_replace('/<h1>データ利用量照会<\/h1>/m', "", $content);
 
         $result = [];
+        $this->scrapedPlanDataVolumes = [];
         // ユーザーごとに分割
         $contentUsers = explode('<div class="viewdata">', $content);
         foreach ($contentUsers as $idx => $contentUser) {
@@ -314,6 +336,10 @@ final class IijmioUsage
                 throw new \Exception("Could not get hdoCode usage: " . $contentUser);
             }
             $hdoCode = $matches[1];
+
+            if (preg_match('/hdc[0-9]+\s*[（(]\s*([1-9][0-9]*)ギガプラン[）)]/u', $contentUser, $planMatches) === 1) {
+                $this->scrapedPlanDataVolumes[$hdoCode] = (float)$planMatches[1];
+            }
 
             preg_match('/<td class="viewdata-detail-cell2">[\s]*?([0-9\.]+)MB[\s]*<\/td>/m', $contentUser, $matches);
             if (!$matches || count($matches) < 2) {
@@ -371,6 +397,11 @@ final class IijmioUsage
 
     private function getUserPlanDataVolume(string $user): float
     {
+        $updates = $this->getPlanDataVolumeUpdates();
+        if (isset($updates[$user])) {
+            return $updates[$user];
+        }
+
         $vol = $this->getUserProperty($user, 'plan_data_volume');
         return is_numeric($vol) ? (float)$vol : 0.0;
     }
