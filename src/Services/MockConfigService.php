@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Consts;
+use Carbon\Carbon;
+
 final class MockConfigService implements ConfigServiceInterface
 {
     use ConfigServiceTrait;
@@ -65,7 +68,7 @@ final class MockConfigService implements ConfigServiceInterface
      */
     public function getUsageSummary(bool $refresh = false): array
     {
-        $now = new \Carbon\Carbon('2025-02-15 12:00:00', timezone: \App\Consts::TIMEZONE);
+        $now = new Carbon('2025-02-15 12:00:00', timezone: Consts::TIMEZONE);
         $remainingDays = $now->daysInMonth() - $now->day;
 
         $message = <<<EOT
@@ -157,17 +160,7 @@ EOT;
             }
         }
 
-        $configObj = json_decode((string)json_encode($this->configData));
-        $iijmio = null;
-        if (is_object($configObj) && isset($configObj->iijmio)) {
-            $iijmio = new \App\IijmioUsage(
-                $configObj->iijmio,
-                (int)($configObj->alert->send_usage_each_n_days ?? 10),
-                null,
-                $rawHistory,
-                $configObj->alert->web_url ?? null
-            );
-        }
+        $iijmio = $this->createIijmioUsage($this->configData, null, $rawHistory);
 
         $historyData = $this->processHistory($rawHistory, $userNames, $iijmio);
         $historyData['planDataVolume'] = round($planDataVolume, 2);
