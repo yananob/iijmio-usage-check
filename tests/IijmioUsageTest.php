@@ -104,7 +104,7 @@ EOT;
         $this->assertStringContainsString("残り消費予定: 1.0GB\n過不足予定: 5.5GB", $message);
         $this->assertStringContainsString("[予測根拠] (残り10日)\n  user1: 0.0/日 0.3/週 → 1.4GB\n  user2: 0.1/日 0.4/週 → 1.5GB\n  TOTAL: 0.1/日 0.7/週 → 2.9GB\n\nWeb: https://example.com", $message);
 
-        // アラートあり（使用量同じだが、日付がまだ月初に近い）
+        // 予測使用量が残容量の90%を超えていても、過不足予定が十分なら警告しない
         Carbon::setTestNow(new Carbon('2024-11-09 12:00:00', timezone: Consts::TIMEZONE));
         [$isSendAlert, $message] = Test::invokePrivateMethod(
             $iijmio,
@@ -114,9 +114,9 @@ EOT;
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
         );
 
-        $this->assertTrue($isSendAlert);
+        $this->assertFalse($isSendAlert);
         $expectedMessage = <<<EOT
-[WARN] Mobile usage is not good
+[INFO] Mobile usage report
 
 Usage:
   user1: 0.9GB  (+0.1)
@@ -138,12 +138,12 @@ Web: https://example.com
 EOT;
         $this->assertEquals($expectedMessage, $message);
 
-        // アラートあり（月容量の90%以下かつ定期送信日でないが、月末見込み残容量が1GB未満）
+        // アラートあり（過不足予定がプラン容量の10%未満）
         Carbon::setTestNow(new Carbon('2024-11-11 12:00:00', timezone: Consts::TIMEZONE));
         [$isSendAlert, $message] = Test::invokePrivateMethod(
             $iijmio,
             "judgeResult",
-            ["202411" => 0.5, "202412" => 3.5],
+            ["202411" => 0.5, "202412" => 3.3],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
         );
@@ -159,9 +159,9 @@ Usage:
 
 EoM: 5.2GB  (87%)
 Plan: 6.0GB
-Left: 4.0GB
+Left: 3.8GB
 残り消費予定: 3.3GB
-過不足予定: 0.7GB
+過不足予定: 0.5GB
 
 [予測根拠] (残り19日)
   user1: 0.1/日 0.6/週 → 2.5GB
@@ -173,28 +173,48 @@ EOT;
         $this->assertEquals($expectedMessage, $message);
     }
 
-    public function testWarningThresholdUsesRemainingCouponVolume(): void
+    public function testWarningThresholdUsesPlanVolumeAndIncludesCarryover(): void
     {
-        Carbon::setTestNow(new Carbon('2024-11-09 12:00:00', timezone: Consts::TIMEZONE));
+        Carbon::setTestNow(new Carbon('2024-11-15 12:00:00', timezone: Consts::TIMEZONE));
+        $this->config->iijmio->users->hdo12345678->plan_data_volume = 20.0;
+        $this->config->iijmio->users->hdo22345678->plan_data_volume = 5.0;
         $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio, sendEachNDays: 5);
 
-        [$isSendAlert] = Test::invokePrivateMethod(
-            $iijmio,
-            "judgeResult",
-            ["202411" => 4.0, "202412" => 6.0],
-            ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
-            ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
-        );
-        $this->assertFalse($isSendAlert);
+        foreach ([
+            [2.4, true],
+            [2.5, false],
+            [5.3, false],
+            [-0.5, true],
+        ] as [$surplus, $isWarning]) {
+            $summary = $iijmio->buildSummary(
+                ["2024-11" => $surplus + 5.0, "2024-12" => 5.0],
+                ["hdo12345678" => 5.0, "hdo22345678" => 5.0],
+                ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
+            );
 
-        [$isSendAlert] = Test::invokePrivateMethod(
-            $iijmio,
-            "judgeResult",
-            ["202411" => 2.5, "202412" => 3.0],
-            ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
-            ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
-        );
-        $this->assertTrue($isSendAlert);
+            $this->assertSame(25.0, $summary['planDataVolume']);
+            $this->assertSame($surplus, $summary['shortageOrSurplus']);
+            $this->assertSame(20.0, $summary['estimateUsage']);
+            $this->assertTrue($summary['isSend']);
+            $this->assertStringStartsWith($isWarning ? '[WARN]' : '[INFO]', $summary['message']);
+        }
+    }
+
+    public function testWarningThresholdHandlesFractionalBoundary(): void
+    {
+        Carbon::setTestNow(new Carbon('2024-11-30 12:00:00', timezone: Consts::TIMEZONE));
+        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio, sendEachNDays: 0);
+
+        foreach ([[0.5999, true], [0.6, false], [0.6001, false]] as [$remaining, $isWarning]) {
+            $summary = $iijmio->buildSummary(
+                ["2024-11" => $remaining],
+                ["hdo12345678" => 1.0, "hdo22345678" => 1.0],
+                ["hdo12345678" => 0.0, "hdo22345678" => 0.0],
+            );
+
+            $this->assertSame($isWarning, $summary['isSend']);
+            $this->assertStringStartsWith($isWarning ? '[WARN]' : '[INFO]', $summary['message']);
+        }
     }
 
     public function testEstimateThisMonthUsage(): void

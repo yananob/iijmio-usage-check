@@ -18,11 +18,8 @@ final class IijmioUsage
     /** HTTPリクエストのタイムアウト（秒） */
     private const HTTP_TIMEOUT_SECONDS = 30.0;
 
-    /** 月末予測が残量のこの割合を超えたら警告する */
-    private const WARNING_USAGE_RATIO = 0.9;
-
-    /** 月末の過不足がこの値（GB）未満なら警告する */
-    private const WARNING_SHORTAGE_THRESHOLD_GB = 1.0;
+    /** 月末の過不足がプラン容量のこの割合未満なら警告する */
+    private const WARNING_SHORTAGE_RATIO = 0.1;
 
     /**
      * @var array<string, float>
@@ -595,7 +592,7 @@ final class IijmioUsage
         $shortageOrSurplus = $totalRemainingDataVolume - $remainingConsumption;
 
         $isSend = false;
-        if ($estimateUsage > $totalRemainingDataVolume * self::WARNING_USAGE_RATIO || $shortageOrSurplus < self::WARNING_SHORTAGE_THRESHOLD_GB) {
+        if (round($shortageOrSurplus - $planDataVolume * self::WARNING_SHORTAGE_RATIO, 10) < 0) {
             $isSend = true;
             $subject = "[WARN] Mobile usage is not good";
         } else {
