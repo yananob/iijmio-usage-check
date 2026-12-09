@@ -8,7 +8,7 @@
 
 本アプリケーションは、Google Cloud Functions を基盤としたサーバーレスアーキテクチャを採用しています。
 
-- **ランタイム**: PHP 8.2 以上
+- **ランタイム**: PHP 8.4 以上
 - **データベース**: Google Cloud Firestore (Native Mode)
 - **ビュー**: BladeOne を使用してテンプレートを描画します。
 - **エントリポイント (`index.php`)**:
@@ -20,6 +20,8 @@
 ## 2. 環境変数の管理
 
 環境変数は、アプリケーションの挙動を環境（開発・テスト・本番）ごとに切り替えるために重要です。
+
+アプリケーションの動作に必要な環境変数は、値を使用する前に設定されているか検証し、未設定の場合は例外を発生させます。
 
 ### 主要な環境変数
 
@@ -55,14 +57,16 @@
 
 ## 3. Firestore の初期化
 
-Firestore へのアクセスには Application Default Credentials (ADC) や GCP 環境のデフォルト認証を使用します。
+Firestore へのアクセスには、Application Default Credentials (ADC) や GCP 環境のデフォルト認証を使用します。
 
 ### ライブラリの初期化例
 
-Google Cloud PHP クライアントライブラリを使用する場合、引数なしでインスタンス化します。
+`FirestoreClient` の生成処理は `src/Firestore.php` にまとめ、初期化時は `transport` に `rest` を指定します。
 
 ```php
-$firestore = new FirestoreClient();
+$firestore = new FirestoreClient([
+    'transport' => 'rest',
+]);
 ```
 
 ---

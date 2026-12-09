@@ -43,7 +43,10 @@ iijmio-usage-checker/
 │   ├── Utils/            # LINE送信、ログ出力等のユーティリティ
 │   ├── AppConfig.php     # 実行環境別コンフィグ設定
 │   ├── Firestore.php     # Firestore クライアント初期化
-│   └── IijmioUsage.php   # IIJmioクローリング・利用量集計・予測ロジック
+│   ├── IijmioUsage.php   # 利用量取得・集計の窓口
+│   ├── IijmioUsageCrawler.php          # IIJmioへのアクセスとページ解析
+│   ├── IijmioUsageCalculator.php       # 利用量・履歴の集計と予測
+│   └── IijmioUsageMessageFormatter.php # 集計結果と通知メッセージの整形
 ├── tests/                # PHPUnit ユニットテスト
 ├── views/                # Blade テンプレートビュー
 ├── index.php             # Cloud Functions エントリポイント

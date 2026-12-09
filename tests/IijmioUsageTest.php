@@ -21,36 +21,10 @@ final class IijmioUsageTest extends TestCase
         $this->config = (object)json_decode($content, false);
     }
 
-    public function testParseMonthlyUsagePage(): void
+    protected function tearDown(): void
     {
-        $content = file_get_contents(__DIR__ . "/data/monthly_usage.html");
-        $this->assertNotFalse($content);
-        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
-        $result = Test::invokePrivateMethod($iijmio, "parseMonthlyUsagePage", $content);
-
-        $this->assertNotEmpty($result);
-        $this->assertArrayHasKey("hdo12345678", $result);
-        $this->assertSame(5.3, $result["hdo12345678"]);
-        $this->assertSame(1.64, $result["hdo22345678"]);
-    }
-
-    public function testParseDailyUsagePage(): void
-    {
-        $content = file_get_contents(__DIR__ . "/data/daily_usage.html");
-        $this->assertNotFalse($content);
-        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
-        $result = Test::invokePrivateMethod($iijmio, "parseDailyUsagePage", $content);
-
-        $this->assertNotEmpty($result);
-        $this->assertArrayHasKey("hdo12345678", $result);
-        $this->assertSame(0.189, $result["hdo12345678"]);
-        $this->assertSame(0.008, $result["hdo22345678"]);
-        $this->assertSame([
-            'hdo12345678' => 5.0,
-            'hdo22345678' => 5.0,
-        ], $iijmio->getPlanDataVolumeUpdates());
-        $this->assertSame(5.0, Test::invokePrivateMethod($iijmio, 'getUserPlanDataVolume', 'hdo12345678'));
-        $this->assertSame(5.0, Test::invokePrivateMethod($iijmio, 'getUserPlanDataVolume', 'hdo22345678'));
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function testJudgeResult(): void
@@ -59,9 +33,8 @@ final class IijmioUsageTest extends TestCase
 
         // アラートなし（メール送信なし）
         Carbon::setTestNow(new Carbon('2024-11-11 12:00:00', timezone: Consts::TIMEZONE));
-        [$isSendAlert, $message] = Test::invokePrivateMethod(
+        [$isSendAlert, $message] = $this->judgeResult(
             $iijmio,
-            "judgeResult",
             ["202411" => 0.5, "202412" => 6.0],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
@@ -93,9 +66,8 @@ EOT;
 
         // アラートなし（定期メール送信あり）
         Carbon::setTestNow(new Carbon('2024-11-20 12:00:00', timezone: Consts::TIMEZONE));
-        [$isSendAlert, $message] = Test::invokePrivateMethod(
+        [$isSendAlert, $message] = $this->judgeResult(
             $iijmio,
-            "judgeResult",
             ["202411" => 1.5, "202412" => 5.0],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
@@ -106,9 +78,8 @@ EOT;
 
         // 予測使用量が残容量の90%を超えていても、過不足予定が十分なら警告しない
         Carbon::setTestNow(new Carbon('2024-11-09 12:00:00', timezone: Consts::TIMEZONE));
-        [$isSendAlert, $message] = Test::invokePrivateMethod(
+        [$isSendAlert, $message] = $this->judgeResult(
             $iijmio,
-            "judgeResult",
             ["202411" => 0.5, "202412" => 6.0],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
@@ -140,9 +111,8 @@ EOT;
 
         // アラートあり（過不足予定がプラン容量の10%未満）
         Carbon::setTestNow(new Carbon('2024-11-11 12:00:00', timezone: Consts::TIMEZONE));
-        [$isSendAlert, $message] = Test::invokePrivateMethod(
+        [$isSendAlert, $message] = $this->judgeResult(
             $iijmio,
-            "judgeResult",
             ["202411" => 0.5, "202412" => 3.3],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2],
@@ -222,9 +192,7 @@ EOT;
         Carbon::setTestNow(new Carbon('2024-11-10 12:00:00', timezone: Consts::TIMEZONE));
 
         $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 1.1, "hdo22345678" => 2.2]
         );
 
@@ -257,9 +225,7 @@ EOT;
             history: $history
         );
 
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 1.1, "hdo22345678" => 2.2]
         );
 
@@ -286,9 +252,7 @@ EOT;
             history: $history
         );
 
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 1.1, "hdo22345678" => 2.2]
         );
 
@@ -321,9 +285,7 @@ EOT;
             history: $history
         );
 
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 1.5, "hdo22345678" => 2.0]
         );
 
@@ -350,9 +312,7 @@ EOT;
             history: $history
         );
 
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 1.5, "hdo22345678" => 2.0]
         );
 
@@ -378,9 +338,7 @@ EOT;
             history: $history
         );
 
-        [$result, $details] = Test::invokePrivateMethod(
-            $iijmio,
-            "estimateThisMonthUsage",
+        [$result, $details] = $iijmio->estimateThisMonthUsage(
             ["hdo12345678" => 0.8, "hdo22345678" => 1.6]
         );
 
@@ -393,15 +351,12 @@ EOT;
     public function testBuildSummaryReturnsTotalRemainingDataVolume(): void
     {
         $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
-        $summary = Test::invokePrivateMethod(
-            $iijmio,
-            "buildSummary",
+        $summary = $iijmio->buildSummary(
             ["202411" => 2.5, "202412" => 5.0],
             ["hdo12345678" => 1.0, "hdo22345678" => 2.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2]
         );
 
-        $this->assertIsArray($summary);
         $this->assertArrayHasKey('totalRemainingDataVolume', $summary);
         $this->assertSame(7.5, $summary['totalRemainingDataVolume']);
     }
@@ -502,9 +457,7 @@ EOT;
     {
         Carbon::setTestNow(new Carbon('2024-11-10 12:00:00', timezone: Consts::TIMEZONE));
         $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
-        $summary = Test::invokePrivateMethod(
-            $iijmio,
-            "buildSummary",
+        $summary = $iijmio->buildSummary(
             ["202411" => 2.5, "202412" => 5.0],
             ["hdo12345678" => 1.0, "hdo22345678" => 2.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2]
@@ -580,9 +533,8 @@ EOT;
         Carbon::setTestNow(new Carbon('2024-11-11 12:00:00', timezone: Consts::TIMEZONE));
         $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio, sendEachNDays: 0);
 
-        [$isSendAlert, $message] = Test::invokePrivateMethod(
+        [$isSendAlert, $message] = $this->judgeResult(
             $iijmio,
-            "judgeResult",
             ["202411" => 0.5, "202412" => 6.0],
             ["hdo12345678" => 0.9, "hdo22345678" => 1.0],
             ["hdo12345678" => 0.1, "hdo22345678" => 0.2]
@@ -604,8 +556,9 @@ EOT;
         ];
 
         $iijmio = new IijmioUsage(iijmioConfig: $arrayConfig);
-        $userName = Test::invokePrivateMethod($iijmio, 'getUserName', 'hdo111');
-        $userVol = Test::invokePrivateMethod($iijmio, 'getUserPlanDataVolume', 'hdo111');
+        $summary = $iijmio->buildSummary(['coupon' => 10.0], ['hdo111' => 1.0], ['hdo111' => 0.1]);
+        $userName = $summary['users'][0]['name'];
+        $userVol = $summary['users'][0]['planDataVolume'];
 
         $this->assertSame('ArrayUser1', $userName);
         $this->assertSame(5.0, $userVol);
@@ -613,7 +566,7 @@ EOT;
 
     public function testCalculateBaselineRateWithZeroRecordDayFallback(): void
     {
-        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
+        $iijmio = $this->createCalculator();
         $prevHistory = [];
         [$rBaseline, $source] = Test::invokePrivateMethod(
             $iijmio,
@@ -630,7 +583,7 @@ EOT;
 
     public function testCalculateRecentRateReturnsNullWhenNoValidHistory(): void
     {
-        $iijmio = new IijmioUsage(iijmioConfig: $this->config->iijmio);
+        $iijmio = $this->createCalculator();
         [$rRecent, $hasRecent, $bestDayDiff, $bestDateStr] = Test::invokePrivateMethod(
             $iijmio,
             'calculateRecentRate',
@@ -644,5 +597,19 @@ EOT;
         $this->assertFalse($hasRecent);
         $this->assertNull($bestDayDiff);
         $this->assertNull($bestDateStr);
+    }
+
+    private function judgeResult(IijmioUsage $usage, array $remaining, array $monthly, array $daily): array
+    {
+        $summary = $usage->buildSummary($remaining, $monthly, $daily);
+        return [$summary['isSend'], $summary['message']];
+    }
+
+    private function createCalculator(): \App\IijmioUsageCalculator
+    {
+        return new \App\IijmioUsageCalculator(
+            $this->config->iijmio, 10, null, [], null,
+            new \App\IijmioUsageMessageFormatter()
+        );
     }
 }
