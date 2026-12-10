@@ -76,12 +76,15 @@
                                 </svg>
                                 <h2 class="text-base font-extrabold text-slate-800">全体使用量 ＆ 月末着地点予測</h2>
                             </div>
-                            <button id="refresh-btn" type="button" onclick="fetchData(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed">
-                                <svg id="refresh-icon" class="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-                                </svg>
-                                <span id="refresh-label">更新</span>
-                            </button>
+                            <div class="flex flex-col items-end gap-1">
+                                <button id="refresh-btn" type="button" onclick="fetchData(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    <svg id="refresh-icon" class="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                                    </svg>
+                                    <span id="refresh-label">更新</span>
+                                </button>
+                                <span id="updated-at" class="text-xs text-slate-500" aria-live="polite"></span>
+                            </div>
                         </div>
 
                         <div class="relative h-64 sm:h-72 flex justify-center items-center">
@@ -183,6 +186,11 @@
         function renderDashboard(data) {
             document.getElementById('loading-skeleton').classList.add('hidden');
             document.getElementById('content-container').classList.remove('hidden');
+
+            const updatedAt = data.updatedAt;
+            document.getElementById('updated-at').textContent = 'データ取得：' + (updatedAt
+                ? updatedAt + (updatedAt.length === 10 ? '（時刻不明）' : '（日本時間）')
+                : '不明');
 
             document.getElementById('card-this-month-total').textContent = (data.thisMonthTotalUsage || 0) + ' GB';
             document.getElementById('card-plan-data').textContent = (data.planDataVolume || 0) + ' GB';
