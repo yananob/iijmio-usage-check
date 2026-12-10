@@ -375,6 +375,7 @@ EOT;
                 "hdo12345678" => 1.2,
                 "hdo22345678" => 2.5,
                 "coupon" => 8.4,
+                "updatedAt" => "2024-11-15 09:30:45",
             ]
         ];
 
@@ -389,6 +390,7 @@ EOT;
         $this->assertSame(0.7, $summary['dailyTotalUsage']);
         $this->assertSame(8.4, $summary['totalRemainingDataVolume']);
         $this->assertCount(2, $summary['users']);
+        $this->assertSame('2024-11-15 09:30:45', $summary['updatedAt']);
     }
 
     public function testGetDetailedStatsFromHistoryWhenTodayExists(): void
@@ -416,6 +418,7 @@ EOT;
         $this->assertSame(3.7, $summary['thisMonthTotalUsage']);
         $this->assertSame(0.7, $summary['dailyTotalUsage']);
         $this->assertCount(2, $summary['users']);
+        $this->assertSame('2024-11-15', $summary['updatedAt']);
     }
 
     public function testGetDetailedStatsFromHistoryWhenTodayMissingAndYesterdayExists(): void
@@ -451,6 +454,7 @@ EOT;
         $this->assertSame(2.5, $summary['users'][1]['currentUsage']);
         $this->assertSame(0.5, $summary['users'][1]['dailyUsage']);
         $this->assertArrayHasKey('avgDailyUsage', $summary['users'][1]);
+        $this->assertSame('2024-11-15', $summary['updatedAt']);
     }
 
     public function testBuildSummaryIncludesAvgDailyUsage(): void
@@ -499,6 +503,7 @@ EOT;
         $this->assertCount(2, $summary['users']);
         $this->assertSame(0.0, $summary['users'][0]['currentUsage']);
         $this->assertSame(0.0, $summary['users'][0]['dailyUsage']);
+        $this->assertNull($summary['updatedAt']);
     }
 
     public function testEstimateThisMonthUsageWithTargetDateStr(): void

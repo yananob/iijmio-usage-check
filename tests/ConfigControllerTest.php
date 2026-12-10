@@ -4,6 +4,7 @@ namespace Tests;
 
 use App\Controllers\ConfigController;
 use App\Services\MockConfigService;
+use App\Services\ConfigServiceTrait;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 
@@ -18,6 +19,7 @@ final class ConfigControllerTest extends TestCase
         $this->assertStringContainsString('<title>IIJmio Usage Checker - メイン</title>', $html);
         $this->assertStringContainsString('全体使用量 ＆ 月末着地点予測', $html);
         $this->assertStringContainsString('LINE通知レポートの内容', $html);
+        $this->assertStringContainsString('id="updated-at"', $html);
     }
 
     public function testHandleGetRequestConfigMock(): void
@@ -66,6 +68,7 @@ final class ConfigControllerTest extends TestCase
         $this->assertIsArray($data);
         $this->assertEquals(15.0, $data['planDataVolume']);
         $this->assertEquals(6.6, $data['thisMonthTotalUsage']);
+        $this->assertSame('2025-02-15 12:00:00', $data['updatedAt']);
         $this->assertStringContainsString('[INFO] Mobile usage report', $data['message']);
     }
 
@@ -79,6 +82,27 @@ final class ConfigControllerTest extends TestCase
         $this->assertIsArray($data);
         $this->assertEquals(15.0, $data['planDataVolume']);
         $this->assertEquals(6.6, $data['thisMonthTotalUsage']);
+        $this->assertSame('2025-02-15 12:00:00', $data['updatedAt']);
+    }
+
+    public function testHistoryTotalsExcludeUpdatedAt(): void
+    {
+        $service = new class {
+            use ConfigServiceTrait {
+                processHistory as public;
+            }
+        };
+        $history = [
+            '2025-02-14' => ['user' => 1.0, 'coupon' => 8.0, 'updatedAt' => '2025-02-14 09:00:00'],
+            '2025-02-15' => ['user' => 1.5, 'coupon' => 7.5, 'updatedAt' => '2025-02-15 09:00:00'],
+        ];
+
+        $result = $service->processHistory($history, ['user' => '利用者']);
+
+        $this->assertSame(0.5, $result['daily'][1]['total']);
+        $this->assertSame(1.5, $result['daily'][1]['cumulativeTotal']);
+        $this->assertSame(['user' => 1.5], $result['monthly'][0]['usages']);
+        $this->assertSame(1.5, $result['monthly'][0]['total']);
     }
 
     public function testHandleApiHistoryMock(): void

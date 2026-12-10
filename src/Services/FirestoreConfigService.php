@@ -78,7 +78,7 @@ final class FirestoreConfigService implements ConfigServiceInterface
                 $summary = $iijmio->getDetailedStats();
                 $persister = new UsageResultPersister(Firestore::getClient(), $this->collectionName);
                 $persister->savePlanDataVolumeUpdates($iijmio, $logger);
-                $persister->saveDailyHistory(
+                $summary['updatedAt'] = $persister->saveDailyHistory(
                     $summary['monthlyUsages'],
                     (float)$summary['totalRemainingDataVolume'],
                     $logger

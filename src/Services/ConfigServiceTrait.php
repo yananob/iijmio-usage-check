@@ -83,7 +83,7 @@ trait ConfigServiceTrait
             if (is_array($usages) || is_object($usages)) {
                 foreach ((array)$usages as $userKey => $val) {
                     $uKey = (string)$userKey;
-                    if ($uKey === 'coupon' || $uKey === 'totalRemainingDataVolume') {
+                    if ($uKey === 'coupon' || $uKey === 'totalRemainingDataVolume' || $uKey === 'updatedAt') {
                         continue;
                     }
                     $dateUsages[$uKey] = (float)$val;
