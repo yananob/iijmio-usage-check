@@ -51,7 +51,7 @@ final class IijmioUsageCalculator
 
             foreach ($targetUsages as $userKey => $val) {
                 $uKey = (string)$userKey;
-                if ($uKey === 'coupon' || $uKey === 'totalRemainingDataVolume') {
+                if ($uKey === 'coupon' || $uKey === 'totalRemainingDataVolume' || $uKey === 'updatedAt') {
                     continue;
                 }
                 $monthlyUsages[$uKey] = (float)$val;
@@ -67,7 +67,11 @@ final class IijmioUsageCalculator
             ? ['coupon' => $savedTotalRemainingDataVolume]
             : $this->estimateRemainingDataVolume($monthlyUsages);
 
-        return $this->buildSummary($remainingDataVolume, $monthlyUsages, $dailyUsages);
+        $summary = $this->buildSummary($remainingDataVolume, $monthlyUsages, $dailyUsages);
+        $summary['updatedAt'] = $targetDate !== null
+            ? ($targetUsages['updatedAt'] ?? $targetDate)
+            : null;
+        return $summary;
     }
 
     /**

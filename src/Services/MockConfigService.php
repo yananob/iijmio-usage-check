@@ -95,6 +95,7 @@ EOT;
 
         return [
             'isSend' => false,
+            'updatedAt' => $now->format('Y-m-d H:i:s'),
             'message' => $message,
             'monthlyUsages' => [
                 'hdo11111111' => 2.1,

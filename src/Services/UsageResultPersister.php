@@ -44,18 +44,22 @@ final class UsageResultPersister
      *
      * @param array<string, float> $monthlyUsages
      */
-    public function saveDailyHistory(array $monthlyUsages, float $totalRemainingDataVolume, ?Logger $logger = null): void
+    public function saveDailyHistory(array $monthlyUsages, float $totalRemainingDataVolume, ?Logger $logger = null): ?string
     {
         if ($monthlyUsages === []) {
-            return;
+            return null;
         }
 
-        $today = (new Carbon(timezone: Consts::TIMEZONE))->format('Y-m-d');
+        $now = new Carbon(timezone: Consts::TIMEZONE);
+        $today = $now->format('Y-m-d');
+        $updatedAt = $now->format('Y-m-d H:i:s');
         $historyData = $monthlyUsages;
         $historyData['coupon'] = $totalRemainingDataVolume;
+        $historyData['updatedAt'] = $updatedAt;
         $this->firestore->collection($this->collectionName)->document('history')->set([
             $today => $historyData
         ], ['merge' => true]);
         $logger?->log("Saved daily usage history for {$today}.");
+        return $updatedAt;
     }
 }
