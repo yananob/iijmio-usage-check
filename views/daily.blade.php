@@ -102,6 +102,7 @@
         </div>
     </div>
 
+    @include('common-scripts')
     <script>
         let currentMode = 'daily'; // 'daily' or 'cumulative'
         let selectedMonth = null;  // 'YYYY-MM'
@@ -130,6 +131,48 @@
             };
         }
 
+        // ユーザー別の積み上げ棒データセット生成（日ごと／累積で共通、値の取り方だけ差し替える）
+        function buildStackedBarDatasets(users, userKeys, monthData, dailyMap, stackName, valueFor) {
+            return userKeys.map((key, idx) => ({
+                type: 'bar',
+                label: users[key] || key,
+                data: monthData.map(d => dailyMap[d.date] ? valueFor(d, key) : null),
+                backgroundColor: userColors[idx % userColors.length],
+                borderRadius: 4,
+                stack: stackName
+            }));
+        }
+
+        // 基準線・予測トレンド用の折れ線データセット生成
+        function buildReferenceLineDataset(label, data, color, borderWidth, pointRadius, pointHoverRadius) {
+            return {
+                type: 'line',
+                label: label,
+                data: data,
+                stacked: false,
+                borderColor: color,
+                backgroundColor: color,
+                borderWidth: borderWidth,
+                borderDash: [6, 6],
+                pointRadius: pointRadius,
+                pointHoverRadius: pointHoverRadius,
+                fill: false,
+                tension: 0,
+                spanGaps: true
+            };
+        }
+
+        // 日別チャート生成（日ごと／累積で共通）
+        function createDailyChart(ctx, labels, datasets, titleText) {
+            return new Chart(ctx, {
+                data: { labels: labels, datasets: datasets },
+                options: chartOptions(titleText, {
+                    x: { stacked: true },
+                    y: { beginAtZero: true }
+                })
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', function() {
             const currentParams = new URLSearchParams(window.location.search);
             const monthParam = currentParams.get('month');
@@ -141,23 +184,9 @@
                 selectedMonth = todayJst.yearMonth;
             }
 
-            const historyParams = new URLSearchParams(currentParams);
-            historyParams.set('action', 'api_history');
-            const historyUrl = '?' + historyParams.toString();
-
-            const usageParams = new URLSearchParams(currentParams);
-            usageParams.set('action', 'api_usage');
-            const usageUrl = '?' + usageParams.toString();
-
             Promise.all([
-                fetch(historyUrl).then(res => {
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    return res.json();
-                }),
-                fetch(usageUrl).then(res => {
-                    if (!res.ok) return null;
-                    return res.json();
-                }).catch(() => null)
+                fetchJson(buildApiUrl('api_history'), 'HTTP '),
+                fetchJson(buildApiUrl('api_usage'), 'HTTP ').catch(() => null)
             ])
             .then(([historyData, usageData]) => {
                 historyDataGlobal = historyData;
@@ -165,9 +194,7 @@
                 renderDashboard();
             })
             .catch(err => {
-                document.getElementById('loading-skeleton').classList.add('hidden');
-                document.getElementById('error-container').classList.remove('hidden');
-                document.getElementById('error-message').textContent = err.message || '読み込み失敗';
+                showLoadingError(err, '読み込み失敗');
             });
         });
 
@@ -210,8 +237,7 @@
         function renderDashboard() {
             if (!historyDataGlobal) return;
 
-            document.getElementById('loading-skeleton').classList.add('hidden');
-            document.getElementById('content-container').classList.remove('hidden');
+            showContent();
 
             const todayJst = getTodayJst();
             if (!selectedMonth) {
@@ -261,8 +287,6 @@
                 };
             });
 
-            const colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
-
             if (dailyChartInstance) {
                 dailyChartInstance.destroy();
             }
@@ -275,51 +299,18 @@
                 document.getElementById('table-title').textContent = '日別使用量 履歴テーブル';
 
                 const labels = monthData.map(d => d.date);
-                const datasets = userKeys.map((key, idx) => ({
-                    type: 'bar',
-                    label: users[key] || key,
-                    data: monthData.map(d => dailyMap[d.date] ? (d.usages[key] ?? 0) : null),
-                    backgroundColor: colors[idx % colors.length],
-                    borderRadius: 4,
-                    stack: 'dailyStack'
-                }));
+                const datasets = buildStackedBarDatasets(users, userKeys, monthData, dailyMap, 'dailyStack',
+                    (d, key) => d.usages[key] ?? 0);
 
                 if (planDataVolume > 0 && monthData.length > 0) {
                     const dailyPlanVolume = Math.round((planDataVolume / daysInMonth) * 100) / 100;
                     const dailyPlanLineData = monthData.map(() => dailyPlanVolume);
 
-                    datasets.push({
-                        type: 'line',
-                        label: `1日あたりの契約容量 (${dailyPlanVolume} GB)`,
-                        data: dailyPlanLineData,
-                        stacked: false,
-                        borderColor: '#f43f5e',
-                        backgroundColor: '#f43f5e',
-                        borderWidth: 2,
-                        borderDash: [6, 6],
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        fill: false,
-                        tension: 0,
-                        spanGaps: true
-                    });
+                    datasets.push(buildReferenceLineDataset(
+                        `1日あたりの契約容量 (${dailyPlanVolume} GB)`, dailyPlanLineData, '#f43f5e', 2, 0, 4));
                 }
 
-                dailyChartInstance = new Chart(ctx, {
-                    data: { labels: labels, datasets: datasets },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: { position: 'bottom' },
-                            title: { display: true, text: `${selectedMonth} 日別データ使用量 (GB)`, font: { size: 14, weight: 'bold' } }
-                        },
-                        scales: {
-                            x: { stacked: true },
-                            y: { beginAtZero: true }
-                        }
-                    }
-                });
+                dailyChartInstance = createDailyChart(ctx, labels, datasets, `${selectedMonth} 日別データ使用量 (GB)`);
             } else {
                 // Cumulative Mode
                 document.getElementById('chart-title').textContent = '累積使用量 ＆ 月末予測 (GB)';
@@ -327,33 +318,14 @@
 
                 const labels = monthData.map(d => d.date);
 
-                const datasets = userKeys.map((key, idx) => ({
-                    type: 'bar',
-                    label: users[key] || key,
-                    data: monthData.map(d => dailyMap[d.date] ? ((d.cumulativeUsages ? d.cumulativeUsages[key] : null) ?? d.usages[key] ?? 0) : null),
-                    backgroundColor: colors[idx % colors.length],
-                    borderRadius: 4,
-                    stack: 'cumStack'
-                }));
+                const datasets = buildStackedBarDatasets(users, userKeys, monthData, dailyMap, 'cumStack',
+                    (d, key) => (d.cumulativeUsages ? d.cumulativeUsages[key] : null) ?? d.usages[key] ?? 0);
 
                 if (planDataVolume > 0 && monthData.length > 0) {
                     const planLineData = monthData.map(() => planDataVolume);
 
-                    datasets.push({
-                        type: 'line',
-                        label: `契約容量 (${planDataVolume} GB)`,
-                        data: planLineData,
-                        stacked: false,
-                        borderColor: '#f43f5e',
-                        backgroundColor: '#f43f5e',
-                        borderWidth: 2,
-                        borderDash: [6, 6],
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        fill: false,
-                        tension: 0,
-                        spanGaps: true
-                    });
+                    datasets.push(buildReferenceLineDataset(
+                        `契約容量 (${planDataVolume} GB)`, planLineData, '#f43f5e', 2, 0, 4));
                 }
 
                 // Add End-of-Month prediction trendline based on daily landing prediction values
@@ -387,71 +359,31 @@
                         : currentEstimate;
 
                     if (trendLineData.some(v => v > 0)) {
-                        datasets.push({
-                            type: 'line',
-                            label: `月末予測トレンド (${displayEstimate} GB)`,
-                            data: trendLineData,
-                            stacked: false,
-                            borderColor: '#f59e0b',
-                            backgroundColor: '#f59e0b',
-                            borderWidth: 2.5,
-                            borderDash: [6, 6],
-                            pointRadius: 2,
-                            pointHoverRadius: 5,
-                            fill: false,
-                            tension: 0,
-                            spanGaps: true
-                        });
+                        datasets.push(buildReferenceLineDataset(
+                            `月末予測トレンド (${displayEstimate} GB)`, trendLineData, '#f59e0b', 2.5, 2, 5));
                     }
                 }
 
-                dailyChartInstance = new Chart(ctx, {
-                    data: { labels: labels, datasets: datasets },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: { position: 'bottom' },
-                            title: { display: true, text: `${selectedMonth} 累積データ使用量 (GB)`, font: { size: 14, weight: 'bold' } }
-                        },
-                        scales: {
-                            x: { stacked: true },
-                            y: { beginAtZero: true }
-                        }
-                    }
-                });
+                dailyChartInstance = createDailyChart(ctx, labels, datasets, `${selectedMonth} 累積データ使用量 (GB)`);
             }
 
             // Render Table (filtering out future dates with no history)
             const tableData = monthData.filter(d => dailyMap[d.date] || d.date <= todayJst.dateStr);
 
-            const thead = document.getElementById('daily-table-head');
-            let headHtml = `<tr><th class="px-3.5 py-2.5 text-left font-bold text-slate-500">日付</th>`;
-            userKeys.forEach(k => {
-                headHtml += `<th class="px-3.5 py-2.5 text-right font-bold text-slate-500">${users[k]}</th>`;
-            });
-            headHtml += `<th class="px-3.5 py-2.5 text-right font-bold text-slate-700">合計</th></tr>`;
-            thead.innerHTML = headHtml;
-
-            const tbody = document.getElementById('daily-table-body');
-            tbody.innerHTML = '';
-
-            tableData.slice().reverse().forEach(row => {
-                const tr = document.createElement('tr');
-                tr.className = 'hover:bg-slate-50/50 transition-colors';
-                let rowHtml = `<td class="px-3.5 py-2.5 font-semibold text-slate-800">${row.date}</td>`;
-                userKeys.forEach(k => {
-                    const val = currentMode === 'daily'
-                        ? (row.usages[k] ?? 0)
-                        : ((row.cumulativeUsages ? row.cumulativeUsages[k] : null) ?? row.usages[k] ?? 0);
-                    rowHtml += `<td class="px-3.5 py-2.5 text-right text-slate-600">${val} GB</td>`;
-                });
-                const totalVal = currentMode === 'daily'
+            renderUserTable({
+                headId: 'daily-table-head',
+                bodyId: 'daily-table-body',
+                firstColumnLabel: '日付',
+                users: users,
+                userKeys: userKeys,
+                rows: tableData.slice().reverse(),
+                rowLabel: row => row.date,
+                cellValue: (row, k) => currentMode === 'daily'
+                    ? (row.usages[k] ?? 0)
+                    : ((row.cumulativeUsages ? row.cumulativeUsages[k] : null) ?? row.usages[k] ?? 0),
+                totalValue: row => currentMode === 'daily'
                     ? (row.total ?? 0)
-                    : (row.cumulativeTotal ?? row.total ?? 0);
-                rowHtml += `<td class="px-3.5 py-2.5 text-right font-bold text-indigo-600">${totalVal} GB</td>`;
-                tr.innerHTML = rowHtml;
-                tbody.appendChild(tr);
+                    : (row.cumulativeTotal ?? row.total ?? 0)
             });
         }
     </script>
