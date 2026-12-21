@@ -129,6 +129,7 @@
         </div>
     </div>
 
+    @include('common-scripts')
     <script>
         let landingChartInstance = null;
 
@@ -147,22 +148,9 @@
                 if (refreshLabel) refreshLabel.textContent = '更新中...';
             }
 
-            const currentParams = new URLSearchParams(window.location.search);
-            currentParams.set('action', 'api_usage');
-            if (isRefresh) {
-                currentParams.set('refresh', '1');
-            } else {
-                currentParams.delete('refresh');
-            }
-            const apiUrl = '?' + currentParams.toString();
+            const apiUrl = buildApiUrl('api_usage', { refresh: isRefresh ? '1' : null });
 
-            fetch(apiUrl)
-                .then(response => {
-                    if (!response.ok) {
-                        throw new Error('HTTP status ' + response.status);
-                    }
-                    return response.json();
-                })
+            fetchJson(apiUrl, 'HTTP status ')
                 .then(data => {
                     if (data.error) {
                         throw new Error(data.error);
@@ -170,9 +158,7 @@
                     renderDashboard(data);
                 })
                 .catch(err => {
-                    document.getElementById('loading-skeleton').classList.add('hidden');
-                    document.getElementById('error-container').classList.remove('hidden');
-                    document.getElementById('error-message').textContent = err.message || 'データ取得エラー';
+                    showLoadingError(err, 'データ取得エラー');
                 })
                 .finally(() => {
                     if (isRefresh) {
@@ -184,8 +170,7 @@
         }
 
         function renderDashboard(data) {
-            document.getElementById('loading-skeleton').classList.add('hidden');
-            document.getElementById('content-container').classList.remove('hidden');
+            showContent();
 
             const updatedAt = data.updatedAt;
             document.getElementById('updated-at').textContent = 'データ取得：' + (updatedAt
@@ -267,28 +252,16 @@
                         }
                     ]
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { position: 'bottom' },
-                        title: {
-                            display: true,
-                            text: '月末着地点予測 (GB)',
-                            font: { size: 14, weight: 'bold' }
-                        }
+                options: chartOptions('月末着地点予測 (GB)', {
+                    x: {
+                        stacked: true,
+                        grid: { display: false }
                     },
-                    scales: {
-                        x: {
-                            stacked: true,
-                            grid: { display: false }
-                        },
-                        y: {
-                            stacked: true,
-                            beginAtZero: true
-                        }
+                    y: {
+                        stacked: true,
+                        beginAtZero: true
                     }
-                }
+                })
             });
         }
     </script>
