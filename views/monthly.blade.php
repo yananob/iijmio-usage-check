@@ -77,30 +77,20 @@
         </div>
     </div>
 
+    @include('common-scripts')
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            const currentParams = new URLSearchParams(window.location.search);
-            currentParams.set('action', 'api_history');
-            const apiUrl = '?' + currentParams.toString();
-
-            fetch(apiUrl)
-                .then(res => {
-                    if (!res.ok) throw new Error('HTTP ' + res.status);
-                    return res.json();
-                })
+            fetchJson(buildApiUrl('api_history'), 'HTTP ')
                 .then(data => {
                     renderMonthlyChart(data);
                 })
                 .catch(err => {
-                    document.getElementById('loading-skeleton').classList.add('hidden');
-                    document.getElementById('error-container').classList.remove('hidden');
-                    document.getElementById('error-message').textContent = err.message || '読み込み失敗';
+                    showLoadingError(err, '読み込み失敗');
                 });
         });
 
         function renderMonthlyChart(data) {
-            document.getElementById('loading-skeleton').classList.add('hidden');
-            document.getElementById('content-container').classList.remove('hidden');
+            showContent();
 
             const users = data.users || {};
             const userKeys = Object.keys(users);
@@ -108,13 +98,11 @@
 
             const labels = monthlyData.map(d => d.month);
 
-            const colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
-
             const datasets = userKeys.map((key, idx) => {
                 return {
                     label: users[key] || key,
                     data: monthlyData.map(d => d.usages[key] || 0),
-                    backgroundColor: colors[idx % colors.length],
+                    backgroundColor: userColors[idx % userColors.length],
                     borderRadius: 4
                 };
             });
@@ -126,41 +114,23 @@
                     labels: labels,
                     datasets: datasets
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { position: 'bottom' },
-                        title: { display: true, text: '月別データ使用量 (GB)', font: { size: 14, weight: 'bold' } }
-                    },
-                    scales: {
-                        x: { stacked: true },
-                        y: { stacked: true, beginAtZero: true }
-                    }
-                }
+                options: chartOptions('月別データ使用量 (GB)', {
+                    x: { stacked: true },
+                    y: { stacked: true, beginAtZero: true }
+                })
             });
 
             // Table rendering
-            const thead = document.getElementById('monthly-table-head');
-            let headHtml = `<tr><th class="px-3.5 py-2.5 text-left font-bold text-slate-500">年月</th>`;
-            userKeys.forEach(k => {
-                headHtml += `<th class="px-3.5 py-2.5 text-right font-bold text-slate-500">${users[k]}</th>`;
-            });
-            headHtml += `<th class="px-3.5 py-2.5 text-right font-bold text-slate-700">合計</th></tr>`;
-            thead.innerHTML = headHtml;
-
-            const tbody = document.getElementById('monthly-table-body');
-            tbody.innerHTML = '';
-            monthlyData.slice().reverse().forEach(row => {
-                const tr = document.createElement('tr');
-                tr.className = 'hover:bg-slate-50/50 transition-colors';
-                let rowHtml = `<td class="px-3.5 py-2.5 font-semibold text-slate-800">${row.month}</td>`;
-                userKeys.forEach(k => {
-                    rowHtml += `<td class="px-3.5 py-2.5 text-right text-slate-600">${row.usages[k] ?? 0} GB</td>`;
-                });
-                rowHtml += `<td class="px-3.5 py-2.5 text-right font-bold text-indigo-600">${row.total} GB</td>`;
-                tr.innerHTML = rowHtml;
-                tbody.appendChild(tr);
+            renderUserTable({
+                headId: 'monthly-table-head',
+                bodyId: 'monthly-table-body',
+                firstColumnLabel: '年月',
+                users: users,
+                userKeys: userKeys,
+                rows: monthlyData.slice().reverse(),
+                rowLabel: row => row.month,
+                cellValue: (row, k) => row.usages[k] ?? 0,
+                totalValue: row => row.total
             });
         }
     </script>
