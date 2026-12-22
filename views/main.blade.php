@@ -51,7 +51,12 @@
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
                         <div class="bg-slate-50 border border-slate-100 p-3 rounded-xl">
                             <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">今月合計使用量</span>
-                            <span class="text-xl sm:text-2xl font-black text-slate-800 mt-0.5 block" id="card-this-month-total">-- GB</span>
+                            <span class="text-xs text-slate-500 block mt-1">実績 / 月末予測</span>
+                            <span class="flex flex-wrap items-baseline gap-x-1 text-lg sm:text-xl font-black text-slate-800">
+                                <span class="whitespace-nowrap" id="card-this-month-total">-- GB</span>
+                                <span aria-hidden="true">/</span>
+                                <span class="whitespace-nowrap" id="card-estimate-usage">-- GB</span>
+                            </span>
                         </div>
                         <div class="bg-slate-50 border border-slate-100 p-3 rounded-xl">
                             <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">契約容量合計</span>
@@ -109,6 +114,16 @@
                                 </thead>
                                 <tbody id="user-breakdown-body" class="divide-y divide-slate-200">
                                 </tbody>
+                                <tfoot class="bg-slate-50 font-bold text-slate-800">
+                                    <tr>
+                                        <th scope="row" class="px-3.5 py-2.5 text-left">合計</th>
+                                        <td id="total-current-usage" class="px-3.5 py-2.5 text-right whitespace-nowrap">0 GB</td>
+                                        <td id="total-daily-usage" class="px-3.5 py-2.5 text-right whitespace-nowrap">+0 GB</td>
+                                        <td id="total-avg-daily-usage" class="px-3.5 py-2.5 text-right whitespace-nowrap">0 GB</td>
+                                        <td id="total-estimated-usage" class="px-3.5 py-2.5 text-right whitespace-nowrap">0 GB</td>
+                                        <td id="total-plan-data" class="px-3.5 py-2.5 text-right whitespace-nowrap">0 GB</td>
+                                    </tr>
+                                </tfoot>
                             </table>
                         </div>
                     </div>
@@ -178,6 +193,7 @@
                 : '不明');
 
             document.getElementById('card-this-month-total').textContent = (data.thisMonthTotalUsage || 0) + ' GB';
+            document.getElementById('card-estimate-usage').textContent = (data.estimateUsage || 0) + ' GB';
             document.getElementById('card-plan-data').textContent = (data.planDataVolume || 0) + ' GB';
             document.getElementById('card-left-data').textContent = (data.totalRemainingDataVolume || 0) + ' GB';
 
@@ -193,8 +209,12 @@
             // User breakdown table
             const tbody = document.getElementById('user-breakdown-body');
             tbody.innerHTML = '';
+            const totals = { currentUsage: 0, dailyUsage: 0, avgDailyUsage: 0, estimatedUserUsage: 0, planDataVolume: 0 };
             if (data.users && data.users.length > 0) {
                 data.users.forEach(u => {
+                    Object.keys(totals).forEach(key => {
+                        totals[key] += Math.round((u[key] ?? 0) * 100);
+                    });
                     const tr = document.createElement('tr');
                     tr.className = 'hover:bg-slate-50/50 transition-colors';
                     tr.innerHTML = `
@@ -208,6 +228,11 @@
                     tbody.appendChild(tr);
                 });
             }
+            document.getElementById('total-current-usage').textContent = (totals.currentUsage / 100) + ' GB';
+            document.getElementById('total-daily-usage').textContent = '+' + (totals.dailyUsage / 100) + ' GB';
+            document.getElementById('total-avg-daily-usage').textContent = (totals.avgDailyUsage / 100) + ' GB';
+            document.getElementById('total-estimated-usage').textContent = (totals.estimatedUserUsage / 100) + ' GB';
+            document.getElementById('total-plan-data').textContent = (totals.planDataVolume / 100) + ' GB';
 
             // LINE Report
             document.getElementById('line-report-text').textContent = data.message || '';
