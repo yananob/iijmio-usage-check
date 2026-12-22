@@ -20,6 +20,12 @@ final class ConfigControllerTest extends TestCase
         $this->assertStringContainsString('全体使用量 ＆ 月末着地点予測', $html);
         $this->assertStringContainsString('LINE通知レポートの内容', $html);
         $this->assertStringContainsString('id="updated-at"', $html);
+        $this->assertStringContainsString('実績 / 月末予測', $html);
+        $this->assertStringContainsString('id="card-estimate-usage"', $html);
+        $this->assertStringContainsString('<th scope="row" class="px-3.5 py-2.5 text-left">合計</th>', $html);
+        foreach (['current-usage', 'daily-usage', 'avg-daily-usage', 'estimated-usage', 'plan-data'] as $column) {
+            $this->assertStringContainsString('id="total-' . $column . '"', $html);
+        }
     }
 
     public function testHandleGetRequestConfigMock(): void
