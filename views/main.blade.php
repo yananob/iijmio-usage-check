@@ -147,6 +147,11 @@
     @include('common-scripts')
     <script>
         let landingChartInstance = null;
+        const usageFormatter = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 1, useGrouping: false });
+        const formatUsage = value => {
+            const formatted = usageFormatter.format(Number(value ?? 0));
+            return Number(formatted) === 0 ? '0' : formatted;
+        };
 
         document.addEventListener('DOMContentLoaded', function() {
             fetchData(false);
@@ -192,14 +197,14 @@
                 ? updatedAt + (updatedAt.length === 10 ? '（時刻不明）' : '（日本時間）')
                 : '不明');
 
-            document.getElementById('card-this-month-total').textContent = (data.thisMonthTotalUsage || 0) + ' GB';
-            document.getElementById('card-estimate-usage').textContent = (data.estimateUsage || 0) + ' GB';
-            document.getElementById('card-plan-data').textContent = (data.planDataVolume || 0) + ' GB';
-            document.getElementById('card-left-data').textContent = (data.totalRemainingDataVolume || 0) + ' GB';
+            document.getElementById('card-this-month-total').textContent = formatUsage(data.thisMonthTotalUsage) + ' GB';
+            document.getElementById('card-estimate-usage').textContent = formatUsage(data.estimateUsage) + ' GB';
+            document.getElementById('card-plan-data').textContent = formatUsage(data.planDataVolume) + ' GB';
+            document.getElementById('card-left-data').textContent = formatUsage(data.totalRemainingDataVolume) + ' GB';
 
             const shortageOrSurplus = data.shortageOrSurplus || 0;
             const surplusEl = document.getElementById('card-surplus');
-            surplusEl.textContent = (shortageOrSurplus >= 0 ? '+' : '') + shortageOrSurplus + ' GB';
+            surplusEl.textContent = (shortageOrSurplus >= 0 ? '+' : '') + formatUsage(shortageOrSurplus) + ' GB';
             if (shortageOrSurplus >= 0) {
                 surplusEl.className = 'text-xl sm:text-2xl font-black text-emerald-600 mt-0.5 block';
             } else {
@@ -213,26 +218,26 @@
             if (data.users && data.users.length > 0) {
                 data.users.forEach(u => {
                     Object.keys(totals).forEach(key => {
-                        totals[key] += Math.round((u[key] ?? 0) * 100);
+                        totals[key] += Math.round(Number(formatUsage(u[key])) * 10);
                     });
                     const tr = document.createElement('tr');
                     tr.className = 'hover:bg-slate-50/50 transition-colors';
                     tr.innerHTML = `
                         <td class="px-3.5 py-2.5 font-semibold text-slate-800">${u.name}</td>
-                        <td class="px-3.5 py-2.5 text-right text-slate-700">${u.currentUsage} GB</td>
-                        <td class="px-3.5 py-2.5 text-right text-slate-500">+${u.dailyUsage} GB</td>
-                        <td class="px-3.5 py-2.5 text-right text-slate-600">${u.avgDailyUsage ?? 0} GB</td>
-                        <td class="px-3.5 py-2.5 text-right font-bold text-indigo-600">${u.estimatedUserUsage} GB</td>
-                        <td class="px-3.5 py-2.5 text-right text-slate-500">${u.planDataVolume} GB</td>
+                        <td class="px-3.5 py-2.5 text-right text-slate-700">${formatUsage(u.currentUsage)} GB</td>
+                        <td class="px-3.5 py-2.5 text-right text-slate-500">+${formatUsage(u.dailyUsage)} GB</td>
+                        <td class="px-3.5 py-2.5 text-right text-slate-600">${formatUsage(u.avgDailyUsage)} GB</td>
+                        <td class="px-3.5 py-2.5 text-right font-bold text-indigo-600">${formatUsage(u.estimatedUserUsage)} GB</td>
+                        <td class="px-3.5 py-2.5 text-right text-slate-500">${formatUsage(u.planDataVolume)} GB</td>
                     `;
                     tbody.appendChild(tr);
                 });
             }
-            document.getElementById('total-current-usage').textContent = (totals.currentUsage / 100) + ' GB';
-            document.getElementById('total-daily-usage').textContent = '+' + (totals.dailyUsage / 100) + ' GB';
-            document.getElementById('total-avg-daily-usage').textContent = (totals.avgDailyUsage / 100) + ' GB';
-            document.getElementById('total-estimated-usage').textContent = (totals.estimatedUserUsage / 100) + ' GB';
-            document.getElementById('total-plan-data').textContent = (totals.planDataVolume / 100) + ' GB';
+            document.getElementById('total-current-usage').textContent = formatUsage(totals.currentUsage / 10) + ' GB';
+            document.getElementById('total-daily-usage').textContent = '+' + formatUsage(totals.dailyUsage / 10) + ' GB';
+            document.getElementById('total-avg-daily-usage').textContent = formatUsage(totals.avgDailyUsage / 10) + ' GB';
+            document.getElementById('total-estimated-usage').textContent = formatUsage(totals.estimatedUserUsage / 10) + ' GB';
+            document.getElementById('total-plan-data').textContent = formatUsage(totals.planDataVolume / 10) + ' GB';
 
             // LINE Report
             document.getElementById('line-report-text').textContent = data.message || '';
@@ -242,6 +247,22 @@
                 landingChartInstance.destroy();
             }
             const ctx = document.getElementById('landingChart').getContext('2d');
+            const options = chartOptions('月末着地点予測 (GB)', {
+                x: {
+                    stacked: true,
+                    grid: { display: false }
+                },
+                y: {
+                    stacked: true,
+                    beginAtZero: true,
+                    ticks: { callback: value => formatUsage(value) }
+                }
+            });
+            options.plugins.tooltip = {
+                callbacks: {
+                    label: context => `${context.dataset.label}: ${formatUsage(context.parsed.y)} GB`
+                }
+            };
             landingChartInstance = new Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -277,16 +298,7 @@
                         }
                     ]
                 },
-                options: chartOptions('月末着地点予測 (GB)', {
-                    x: {
-                        stacked: true,
-                        grid: { display: false }
-                    },
-                    y: {
-                        stacked: true,
-                        beginAtZero: true
-                    }
-                })
+                options: options
             });
         }
     </script>
